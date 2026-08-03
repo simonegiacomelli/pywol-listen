@@ -48,6 +48,24 @@ def _beep(freq):
     os.system('beep -f %d -l 100' % freq)
 
 
+def _dirty_kb():
+    m = dict(l.split(':') for l in open('/proc/meminfo'))
+    return sum(int(m[k].split()[0]) for k in ('Dirty', 'Writeback'))
+
+
+def _drain_writeback(timeout=120.0):
+    t0 = time.monotonic()
+    subprocess.run(['sync'], timeout=timeout)
+    while _dirty_kb() > 4096 and time.monotonic() - t0 < timeout:
+        time.sleep(0.5)
+    elapsed = time.monotonic() - t0
+    left = _dirty_kb()
+    if left > 4096:
+        print('writeback drain timed out after %.1fs (%d kB dirty)' % (elapsed, left), flush=True)
+    else:
+        print('writeback drained in %.1fs' % elapsed, flush=True)
+
+
 def suspend():
     # Immediate audible feedback that the suspend packet arrived. Its own,
     # lower tone (400 Hz) sets it apart from the plain beep action (700 Hz).
@@ -59,6 +77,8 @@ def suspend():
     if not IS_BARE_METAL:
         print('ignoring suspend (not bare metal: %s)' % VIRT, flush=True)
         return
+    _drain_writeback()
+    _beep(550)
     os.system('systemctl suspend')
 
 
